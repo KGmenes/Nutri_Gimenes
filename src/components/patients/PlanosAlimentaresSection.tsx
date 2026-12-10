@@ -242,13 +242,21 @@ export const PlanosAlimentaresSection: React.FC<PlanosAlimentaresSectionProps> =
   };
 
   const renderSavedPlanoContent = (plano: PlanoAlimentar) => {
+    const safeFallback =
+      typeof plano.conteudo === 'string'
+        ? plano.conteudo
+        : JSON.stringify(plano.conteudo ?? '', null, 2);
+
     try {
-      const parsed = JSON.parse(plano.conteudo);
+      const parsed =
+        typeof plano.conteudo === 'string'
+          ? JSON.parse(plano.conteudo)
+          : plano.conteudo;
       const normalized = normalizePlanoData(parsed);
       if (!normalized) {
         return (
           <div className="p-4 bg-white text-sm text-slate-700 whitespace-pre-wrap border-t border-slate-100">
-            {plano.conteudo}
+            {safeFallback}
           </div>
         );
       }
@@ -303,7 +311,7 @@ export const PlanosAlimentaresSection: React.FC<PlanosAlimentaresSectionProps> =
     } catch {
       return (
         <div className="p-4 bg-white text-sm text-slate-700 whitespace-pre-wrap border-t border-slate-100">
-          {plano.conteudo}
+          {safeFallback}
         </div>
       );
     }

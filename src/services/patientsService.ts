@@ -80,7 +80,7 @@ export async function fetchPacienteDetalhes(
 
   const consultas = await sql`
     SELECT * FROM public.consultas 
-    WHERE paciente_id = ${pacienteId}
+    WHERE paciente_id = ${pacienteId} AND deleted_at IS NULL
     ORDER BY data_consulta DESC
   `;
 
@@ -259,5 +259,136 @@ export async function savePlanoAlimentar(
     RETURNING *
   `;
   return rows[0] as PlanoAlimentar;
+}
+
+export interface ConsultaAuditoria {
+  id: string;
+  consulta_id: string;
+  paciente_id: string;
+  acao: 'EDICAO' | 'EXCLUSAO' | 'RECUPERACAO';
+  usuario_email: string;
+  dados_anteriores?: any;
+  dados_novos?: any;
+  created_at: string;
+  consulta_deletada?: boolean;
+}
+
+export async function fetchConsultasAuditoria(pacienteId: string): Promise<ConsultaAuditoria[]> {
+  try {
+    const rows = await sql`
+      SELECT 
+        a.*,
+        (c.deleted_at IS NOT NULL) as consulta_deletada
+      FROM public.consultas_auditoria a
+      LEFT JOIN public.consultas c ON c.id = a.consulta_id
+      WHERE a.paciente_id = ${pacienteId}
+      ORDER BY a.created_at DESC
+    `;
+    return (rows || []) as ConsultaAuditoria[];
+  } catch (err) {
+    console.warn('Erro ao buscar auditoria de consultas:', err);
+    return [];
+  }
+}
+
+export async function updateConsultaComAuditoria(
+  consultaAnterior: Consulta,
+  novosDados: {
+    data_consulta: string;
+    peso?: number | null;
+    cintura?: number | null;
+    quadril?: number | null;
+    percentual_gordura?: number | null;
+    observacoes?: string | null;
+    proximo_retorno?: string | null;
+  },
+  usuarioEmail: string
+): Promise<Consulta> {
+  const rows = await sql`
+    UPDATE public.consultas
+    SET
+      data_consulta = ${novosDados.data_consulta},
+      peso = ${novosDados.peso ?? null},
+      cintura = ${novosDados.cintura ?? null},
+      quadril = ${novosDados.quadril ?? null},
+      percentual_gordura = ${novosDados.percentual_gordura ?? null},
+      observacoes = ${novosDados.observacoes ?? null},
+      proximo_retorno = ${novosDados.proximo_retorno ?? null}
+    WHERE id = ${consultaAnterior.id}
+    RETURNING *
+  `;
+
+  await sql`
+    INSERT INTO public.consultas_auditoria (
+      consulta_id,
+      paciente_id,
+      acao,
+      usuario_email,
+      dados_anteriores,
+      dados_novos
+    ) VALUES (
+      ${consultaAnterior.id},
+      ${consultaAnterior.paciente_id},
+      'EDICAO',
+      ${usuarioEmail},
+      ${JSON.stringify(consultaAnterior)},
+      ${JSON.stringify(novosDados)}
+    )
+  `;
+
+  return rows[0] as Consulta;
+}
+
+export async function deleteConsultaComAuditoria(
+  consulta: Consulta,
+  usuarioEmail: string
+): Promise<void> {
+  await sql`
+    UPDATE public.consultas
+    SET deleted_at = NOW()
+    WHERE id = ${consulta.id}
+  `;
+
+  await sql`
+    INSERT INTO public.consultas_auditoria (
+      consulta_id,
+      paciente_id,
+      acao,
+      usuario_email,
+      dados_anteriores
+    ) VALUES (
+      ${consulta.id},
+      ${consulta.paciente_id},
+      'EXCLUSAO',
+      ${usuarioEmail},
+      ${JSON.stringify(consulta)}
+    )
+  `;
+}
+
+export async function recoverConsultaComAuditoria(
+  consultaId: string,
+  pacienteId: string,
+  usuarioEmail: string
+): Promise<void> {
+  await sql`
+    UPDATE public.consultas
+    SET deleted_at = NULL
+    WHERE id = ${consultaId}
+  `;
+
+  await sql`
+    INSERT INTO public.consultas_auditoria (
+      consulta_id,
+      paciente_id,
+      acao,
+      usuario_email
+    ) VALUES (
+      ${consultaId},
+      ${pacienteId},
+      'RECUPERACAO',
+      ${usuarioEmail}
+    )
+  `;
 }
 

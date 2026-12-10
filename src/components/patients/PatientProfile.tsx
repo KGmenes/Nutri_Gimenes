@@ -13,16 +13,27 @@ import {
   MessageCircle,
   Save,
   TrendingDown,
+  Pencil,
+  Trash2,
+  History,
+  RotateCcw,
+  Lock,
 } from 'lucide-react';
 import { PlanosAlimentaresSection } from './PlanosAlimentaresSection';
 import {
   Paciente,
   Consulta,
   PlanoAlimentar,
+  ConsultaAuditoria,
   createConsulta,
   updatePaciente,
   fetchPlanosAlimentares,
+  fetchConsultasAuditoria,
+  updateConsultaComAuditoria,
+  deleteConsultaComAuditoria,
+  recoverConsultaComAuditoria,
 } from '@/services/patientsService';
+import { authClient } from '@/lib/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatDate, calculateAge, calculateIMC } from '@/lib/formatters';
 
@@ -269,6 +280,32 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
   // ==========================================
   const [planos, setPlanos] = useState<PlanoAlimentar[]>([]);
   const [loadingPlanos, setLoadingPlanos] = useState(true);
+  const [auditoria, setAuditoria] = useState<ConsultaAuditoria[]>([]);
+  const [showAuditoria, setShowAuditoria] = useState(false);
+
+  // ==========================================
+  // MODAL DE CONFIRMAÇÃO + LOGIN/SENHA + EDIÇÃO DE CONSULTA
+  // ==========================================
+  type AuthAction =
+    | { type: 'edit'; consulta: Consulta }
+    | { type: 'delete'; consulta: Consulta }
+    | { type: 'recover'; consultaId: string };
+
+  const [pendingAuthAction, setPendingAuthAction] = useState<AuthAction | null>(null);
+  const [authEmail, setAuthEmail] = useState(user?.email || '');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [verifyingAuth, setVerifyingAuth] = useState(false);
+
+  const [editingConsulta, setEditingConsulta] = useState<Consulta | null>(null);
+  const [editData, setEditData] = useState('');
+  const [editPeso, setEditPeso] = useState('');
+  const [editCintura, setEditCintura] = useState('');
+  const [editQuadril, setEditQuadril] = useState('');
+  const [editGordura, setEditGordura] = useState('');
+  const [editRetorno, setEditRetorno] = useState('');
+  const [editObs, setEditObs] = useState('');
+  const [savingEditConsulta, setSavingEditConsulta] = useState(false);
 
   const carregarPlanos = async () => {
     setLoadingPlanos(true);
@@ -280,9 +317,110 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
     }
   };
 
+  const carregarAuditoria = async () => {
+    const data = await fetchConsultasAuditoria(paciente.id);
+    setAuditoria(data);
+  };
+
   useEffect(() => {
     carregarPlanos();
+    carregarAuditoria();
   }, [paciente.id]);
+
+  const openAuthModal = (action: AuthAction) => {
+    setPendingAuthAction(action);
+    setAuthEmail(user?.email || '');
+    setAuthPassword('');
+    setAuthError(null);
+  };
+
+  const handleConfirmAuthAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingAuthAction) return;
+
+    setVerifyingAuth(true);
+    setAuthError(null);
+
+    try {
+      const result = await authClient.signIn.email({
+        email: authEmail.trim(),
+        password: authPassword,
+      });
+
+      if (result?.error) {
+        setAuthError('Login ou senha inválidos. Verifique suas credenciais.');
+        setVerifyingAuth(false);
+        return;
+      }
+
+      const verifiedEmail = authEmail.trim();
+
+      if (pendingAuthAction.type === 'delete') {
+        await deleteConsultaComAuditoria(pendingAuthAction.consulta, verifiedEmail);
+        await onRefresh();
+        await carregarAuditoria();
+        setPendingAuthAction(null);
+      } else if (pendingAuthAction.type === 'recover') {
+        await recoverConsultaComAuditoria(
+          pendingAuthAction.consultaId,
+          paciente.id,
+          verifiedEmail
+        );
+        await onRefresh();
+        await carregarAuditoria();
+        setPendingAuthAction(null);
+      } else if (pendingAuthAction.type === 'edit') {
+        const c = pendingAuthAction.consulta;
+        setEditingConsulta(c);
+        setEditData(toDateInputValue(c.data_consulta));
+        setEditPeso(c.peso !== null && c.peso !== undefined ? String(c.peso) : '');
+        setEditCintura(c.cintura !== null && c.cintura !== undefined ? String(c.cintura) : '');
+        setEditQuadril(c.quadril !== null && c.quadril !== undefined ? String(c.quadril) : '');
+        setEditGordura(
+          c.percentual_gordura !== null && c.percentual_gordura !== undefined
+            ? String(c.percentual_gordura)
+            : ''
+        );
+        setEditRetorno(toDateInputValue(c.proximo_retorno));
+        setEditObs(c.observacoes || '');
+        setPendingAuthAction(null);
+      }
+    } catch (err) {
+      console.error('Erro na verificação de credenciais:', err);
+      setAuthError('Não foi possível validar suas credenciais. Tente novamente.');
+    } finally {
+      setVerifyingAuth(false);
+    }
+  };
+
+  const handleSalvarEdicaoConsulta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingConsulta) return;
+    setSavingEditConsulta(true);
+
+    try {
+      await updateConsultaComAuditoria(
+        editingConsulta,
+        {
+          data_consulta: editData,
+          peso: editPeso ? parseFloat(editPeso) : null,
+          cintura: editCintura ? parseFloat(editCintura) : null,
+          quadril: editQuadril ? parseFloat(editQuadril) : null,
+          percentual_gordura: editGordura ? parseFloat(editGordura) : null,
+          proximo_retorno: editRetorno || null,
+          observacoes: editObs.trim() || null,
+        },
+        authEmail.trim() || user?.email || 'usuario'
+      );
+      await onRefresh();
+      await carregarAuditoria();
+      setEditingConsulta(null);
+    } catch (err) {
+      console.error('Erro ao salvar edição da consulta:', err);
+    } finally {
+      setSavingEditConsulta(false);
+    }
+  };
 
   // Cálculos do cabeçalho
   const idade = calculateAge(paciente.data_nascimento);
@@ -769,14 +907,25 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
             </CardDescription>
           </div>
 
-          <Button
-            size="sm"
-            onClick={() => setIsNewConsultaModalOpen(true)}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Nova Consulta
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowAuditoria((prev) => !prev)}
+              className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <History className="w-3.5 h-3.5 mr-1.5" />
+              Histórico de Edições ({auditoria.length})
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setIsNewConsultaModalOpen(true)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" />
+              Nova Consulta
+            </Button>
+          </div>
         </CardHeader>
 
         <CardContent className="pt-5 space-y-6">
@@ -809,11 +958,33 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
                         <Calendar className="w-4 h-4 text-emerald-600" />
                         {formatDate(c.data_consulta)}
                       </span>
-                      {c.proximo_retorno && (
-                        <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
-                          Próximo retorno: {formatDate(c.proximo_retorno)}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {c.proximo_retorno && (
+                          <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                            Próximo retorno: {formatDate(c.proximo_retorno)}
+                          </span>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openAuthModal({ type: 'edit', consulta: c })}
+                          className="h-7 px-2.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-100"
+                        >
+                          <Pencil className="w-3 h-3 mr-1" />
+                          Editar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openAuthModal({ type: 'delete', consulta: c })}
+                          className="h-7 px-2.5 text-xs border-red-200 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3 h-3 mr-1" />
+                          Excluir
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mt-2">
@@ -855,6 +1026,76 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
               </div>
             )}
           </div>
+
+          {/* Painel de Histórico de Edições, Exclusões e Recuperações */}
+          {showAuditoria && (
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-emerald-600" />
+                Histórico de Edições, Exclusões e Recuperações
+              </h3>
+              {auditoria.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">
+                  Nenhuma edição, exclusão ou recuperação registrada até o momento.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {auditoria.map((item) => {
+                    const badgeStyle =
+                      item.acao === 'EXCLUSAO'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : item.acao === 'RECUPERACAO'
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200';
+                    const labelAcao =
+                      item.acao === 'EXCLUSAO'
+                        ? 'Exclusão'
+                        : item.acao === 'RECUPERACAO'
+                        ? 'Recuperação'
+                        : 'Edição';
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded-md border font-semibold ${badgeStyle}`}>
+                              {labelAcao}
+                            </span>
+                            <span className="font-semibold text-slate-800">
+                              {new Date(item.created_at).toLocaleString('pt-BR')}
+                            </span>
+                            <span className="text-slate-500">por {item.usuario_email}</span>
+                          </div>
+                          {item.dados_anteriores?.data_consulta && (
+                            <p className="text-slate-600">
+                              Consulta de {formatDate(item.dados_anteriores.data_consulta)}
+                              {item.dados_anteriores.peso ? ` • Peso: ${item.dados_anteriores.peso} kg` : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        {item.acao === 'EXCLUSAO' && item.consulta_deletada && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openAuthModal({ type: 'recover', consultaId: item.consulta_id })}
+                            className="h-7 px-2.5 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 self-start sm:self-auto"
+                          >
+                            <RotateCcw className="w-3 h-3 mr-1" />
+                            Recuperar Consulta
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -985,6 +1226,198 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
                   className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                 >
                   {salvandoConsulta ? 'Salvando...' : 'Salvar consulta'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MODAL: CONFIRMAÇÃO + LOGIN E SENHA
+      ============================================================ */}
+      {pendingAuthAction && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-600" />
+                Confirmação de Segurança
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPendingAuthAction(null)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmAuthAction} className="p-6 space-y-4">
+              <p className="text-sm text-slate-700">
+                {pendingAuthAction.type === 'delete'
+                  ? 'Tem certeza que deseja excluir esta consulta? Esta ação ficará registrada no histórico.'
+                  : pendingAuthAction.type === 'recover'
+                  ? 'Tem certeza que deseja recuperar esta consulta excluída? Esta ação ficará registrada no histórico.'
+                  : 'Tem certeza que deseja editar esta consulta? Esta ação ficará registrada no histórico.'}
+              </p>
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {authError}
+                </div>
+              )}
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Login (E-mail) *</label>
+                <Input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Senha *</label>
+                <Input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Digite sua senha para confirmar"
+                  className="text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPendingAuthAction(null)}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={verifyingAuth}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                >
+                  {verifyingAuth ? 'Verificando...' : 'Confirmar'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MODAL: EDITAR CONSULTA
+      ============================================================ */}
+      {editingConsulta && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">Editar Consulta</h2>
+              <button
+                type="button"
+                onClick={() => setEditingConsulta(null)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSalvarEdicaoConsulta} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Data da consulta *</label>
+                  <Input
+                    type="date"
+                    required
+                    value={editData}
+                    onChange={(e) => setEditData(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Peso atual (kg)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={editPeso}
+                    onChange={(e) => setEditPeso(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Cintura (cm, opcional)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={editCintura}
+                    onChange={(e) => setEditCintura(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Quadril (cm, opcional)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={editQuadril}
+                    onChange={(e) => setEditQuadril(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">% de gordura (opcional)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={editGordura}
+                    onChange={(e) => setEditGordura(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Próximo retorno</label>
+                  <Input
+                    type="date"
+                    value={editRetorno}
+                    onChange={(e) => setEditRetorno(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Observações</label>
+                <textarea
+                  rows={3}
+                  value={editObs}
+                  onChange={(e) => setEditObs(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingConsulta(null)}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={savingEditConsulta}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                >
+                  {savingEditConsulta ? 'Salvando...' : 'Salvar edição'}
                 </Button>
               </div>
             </form>

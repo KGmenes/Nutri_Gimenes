@@ -1,25 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   ArrowLeft,
   Calendar,
-  Phone,
-  Mail,
   User,
   HeartPulse,
   Coffee,
   Plus,
-  Clock,
-  AlertCircle,
   CheckCircle2,
-  AlertTriangle,
-  Sun,
-  Moon,
   MessageCircle,
+  Save,
+  TrendingDown,
 } from 'lucide-react';
-import { Paciente, Consulta, createConsulta } from '@/services/patientsService';
+import { PlanosAlimentaresSection } from './PlanosAlimentaresSection';
+import {
+  Paciente,
+  Consulta,
+  PlanoAlimentar,
+  createConsulta,
+  updatePaciente,
+  fetchPlanosAlimentares,
+} from '@/services/patientsService';
+import { useAuth } from '@/contexts/AuthContext';
 import { formatDate, calculateAge, calculateIMC } from '@/lib/formatters';
 
 interface PatientProfileProps {
@@ -30,6 +34,25 @@ interface PatientProfileProps {
   successMessage?: string | null;
 }
 
+type ProfileTab = 'pessoal' | 'clinico' | 'habitos';
+
+const formatArrayField = (val: unknown): string => {
+  if (Array.isArray(val)) return val.join(', ');
+  if (typeof val === 'string') return val;
+  return '';
+};
+
+const toDateInputValue = (val: unknown): string => {
+  if (!val) return '';
+  if (val instanceof Date) {
+    return isNaN(val.getTime()) ? '' : val.toISOString().split('T')[0];
+  }
+  const str = String(val);
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+};
+
 export const PatientProfile: React.FC<PatientProfileProps> = ({
   paciente,
   consultas,
@@ -37,6 +60,164 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
   onRefresh,
   successMessage,
 }) => {
+  const { user } = useAuth();
+
+  // ==========================================
+  // SEÇÃO 1: DADOS DO PACIENTE (EDITÁVEL)
+  // ==========================================
+  const [activeTab, setActiveTab] = useState<ProfileTab>('pessoal');
+  const [savingPaciente, setSavingPaciente] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Aba Pessoal
+  const [nome, setNome] = useState(paciente.nome || '');
+  const [dataNascimento, setDataNascimento] = useState(
+    toDateInputValue(paciente.data_nascimento)
+  );
+  const [sexo, setSexo] = useState(paciente.sexo || 'Feminino');
+  const [telefone, setTelefone] = useState(paciente.telefone || '');
+  const [whatsapp, setWhatsapp] = useState(paciente.whatsapp || '');
+  const [email, setEmail] = useState(paciente.email || '');
+
+  // Aba Clínico
+  const [pesoInicial, setPesoInicial] = useState(
+    paciente.peso_inicial !== null && paciente.peso_inicial !== undefined ? String(paciente.peso_inicial) : ''
+  );
+  const [altura, setAltura] = useState(
+    paciente.altura !== null && paciente.altura !== undefined ? String(paciente.altura) : ''
+  );
+  const [objetivosTexto, setObjetivosTexto] = useState(
+    formatArrayField(paciente.objetivos)
+  );
+  const [objetivoLivre, setObjetivoLivre] = useState(paciente.objetivo_texto || '');
+  const [nivelAtividade, setNivelAtividade] = useState(paciente.nivel_atividade || 'Sedentário');
+  const [patologiasTexto, setPatologiasTexto] = useState(
+    formatArrayField(paciente.patologias)
+  );
+  const [restricoesTexto, setRestricoesTexto] = useState(
+    formatArrayField(paciente.restricoes_alimentares)
+  );
+  const [alergiasTexto, setAlergiasTexto] = useState(
+    formatArrayField(paciente.alergias)
+  );
+  const [medicamentos, setMedicamentos] = useState(paciente.medicamentos || '');
+  const [suplementos, setSuplementos] = useState(paciente.suplementos || '');
+
+  // Aba Hábitos
+  const [refeicoesPorDia, setRefeicoesPorDia] = useState(
+    paciente.refeicoes_por_dia !== null && paciente.refeicoes_por_dia !== undefined
+      ? String(paciente.refeicoes_por_dia)
+      : ''
+  );
+  const [horarioAcorda, setHorarioAcorda] = useState(paciente.horario_acorda || '');
+  const [horarioDorme, setHorarioDorme] = useState(paciente.horario_dorme || '');
+  const [litrosAgua, setLitrosAgua] = useState(
+    paciente.litros_agua !== null && paciente.litros_agua !== undefined ? String(paciente.litros_agua) : ''
+  );
+  const [atividadeFisica, setAtividadeFisica] = useState(Boolean(paciente.atividade_fisica));
+  const [atividadeFisicaDescricao, setAtividadeFisicaDescricao] = useState(
+    paciente.atividade_fisica_descricao || ''
+  );
+  const [observacoes, setObservacoes] = useState(paciente.observacoes || '');
+
+  // Sincroniza estados quando o paciente prop atualizar
+  useEffect(() => {
+    setNome(paciente.nome || '');
+    setDataNascimento(toDateInputValue(paciente.data_nascimento));
+    setSexo(paciente.sexo || 'Feminino');
+    setTelefone(paciente.telefone || '');
+    setWhatsapp(paciente.whatsapp || '');
+    setEmail(paciente.email || '');
+    setPesoInicial(
+      paciente.peso_inicial !== null && paciente.peso_inicial !== undefined ? String(paciente.peso_inicial) : ''
+    );
+    setAltura(paciente.altura !== null && paciente.altura !== undefined ? String(paciente.altura) : '');
+    setObjetivosTexto(formatArrayField(paciente.objetivos));
+    setObjetivoLivre(paciente.objetivo_texto || '');
+    setNivelAtividade(paciente.nivel_atividade || 'Sedentário');
+    setPatologiasTexto(formatArrayField(paciente.patologias));
+    setRestricoesTexto(formatArrayField(paciente.restricoes_alimentares));
+    setAlergiasTexto(formatArrayField(paciente.alergias));
+    setMedicamentos(paciente.medicamentos || '');
+    setSuplementos(paciente.suplementos || '');
+    setRefeicoesPorDia(
+      paciente.refeicoes_por_dia !== null && paciente.refeicoes_por_dia !== undefined
+        ? String(paciente.refeicoes_por_dia)
+        : ''
+    );
+    setHorarioAcorda(paciente.horario_acorda || '');
+    setHorarioDorme(paciente.horario_dorme || '');
+    setLitrosAgua(
+      paciente.litros_agua !== null && paciente.litros_agua !== undefined ? String(paciente.litros_agua) : ''
+    );
+    setAtividadeFisica(Boolean(paciente.atividade_fisica));
+    setAtividadeFisicaDescricao(paciente.atividade_fisica_descricao || '');
+    setObservacoes(paciente.observacoes || '');
+  }, [paciente]);
+
+  const parseList = (str: string): string[] | null => {
+    const items = str
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return items.length > 0 ? items : null;
+  };
+
+  const handleSavePaciente = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.id) return;
+    if (!nome.trim()) {
+      setActiveTab('pessoal');
+      setSaveError('O nome completo é obrigatório.');
+      return;
+    }
+
+    setSavingPaciente(true);
+    setSaveError(null);
+    setSaveSuccess(null);
+
+    try {
+      await updatePaciente(paciente.id, user.id, {
+        nome: nome.trim(),
+        data_nascimento: dataNascimento || null,
+        sexo: sexo || null,
+        telefone: telefone.trim() || null,
+        whatsapp: whatsapp.trim() || null,
+        email: email.trim().toLowerCase() || null,
+        peso_inicial: pesoInicial ? parseFloat(pesoInicial) : null,
+        altura: altura ? parseFloat(altura) : null,
+        objetivos: parseList(objetivosTexto),
+        objetivo_texto: objetivoLivre.trim() || null,
+        nivel_atividade: nivelAtividade || null,
+        patologias: parseList(patologiasTexto),
+        restricoes_alimentares: parseList(restricoesTexto),
+        alergias: parseList(alergiasTexto),
+        medicamentos: medicamentos.trim() || null,
+        suplementos: suplementos.trim() || null,
+        refeicoes_por_dia: refeicoesPorDia ? parseInt(refeicoesPorDia, 10) : null,
+        horario_acorda: horarioAcorda.trim() || null,
+        horario_dorme: horarioDorme.trim() || null,
+        litros_agua: litrosAgua ? parseFloat(litrosAgua) : null,
+        atividade_fisica: atividadeFisica,
+        atividade_fisica_descricao: atividadeFisica ? atividadeFisicaDescricao.trim() || null : null,
+        observacoes: observacoes.trim() || null,
+      });
+
+      await onRefresh();
+      setSaveSuccess('Alterações salvas com sucesso!');
+      setTimeout(() => setSaveSuccess(null), 4000);
+    } catch (err: any) {
+      console.error('Erro ao atualizar paciente:', err);
+      setSaveError('Falha ao salvar alterações no banco Neon. Tente novamente.');
+    } finally {
+      setSavingPaciente(false);
+    }
+  };
+
+  // ==========================================
+  // SEÇÃO 2: CONSULTAS & MODAL NOVA CONSULTA
+  // ==========================================
   const [isNewConsultaModalOpen, setIsNewConsultaModalOpen] = useState(false);
   const [consultaData, setConsultaData] = useState(() => new Date().toISOString().split('T')[0]);
   const [consultaPeso, setConsultaPeso] = useState('');
@@ -47,12 +228,6 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
   const [consultaObs, setConsultaObs] = useState('');
   const [salvandoConsulta, setSalvandoConsulta] = useState(false);
   const [erroConsulta, setErroConsulta] = useState<string | null>(null);
-
-  // Cálculos do perfil
-  const idade = calculateAge(paciente.data_nascimento);
-  const pesoMaisRecente =
-    consultas[0]?.peso || paciente.peso_inicial || null;
-  const imcInfo = calculateIMC(pesoMaisRecente, paciente.altura || null);
 
   const handleSalvarConsulta = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +249,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
       await onRefresh();
       setIsNewConsultaModalOpen(false);
 
-      // Limpar campos
+      setConsultaData(new Date().toISOString().split('T')[0]);
       setConsultaPeso('');
       setConsultaCintura('');
       setConsultaQuadril('');
@@ -89,609 +264,727 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({
     }
   };
 
+  // ==========================================
+  // SEÇÃO 3: PLANOS ALIMENTARES
+  // ==========================================
+  const [planos, setPlanos] = useState<PlanoAlimentar[]>([]);
+  const [loadingPlanos, setLoadingPlanos] = useState(true);
+
+  const carregarPlanos = async () => {
+    setLoadingPlanos(true);
+    try {
+      const data = await fetchPlanosAlimentares(paciente.id);
+      setPlanos(data);
+    } finally {
+      setLoadingPlanos(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarPlanos();
+  }, [paciente.id]);
+
+  // Cálculos do cabeçalho
+  const idade = calculateAge(paciente.data_nascimento);
+  const pesoMaisRecente = consultas[0]?.peso || paciente.peso_inicial || null;
+  const imcInfo = calculateIMC(pesoMaisRecente, paciente.altura || null);
   const whatsappClean = paciente.whatsapp ? paciente.whatsapp.replace(/\D/g, '') : '';
+
+  // Dados para o gráfico (ordem cronológica crescente: mais antiga -> mais recente)
+  const consultasComPeso = [...consultas]
+    .filter((c) => c.peso !== null && c.peso !== undefined && !isNaN(Number(c.peso)))
+    .sort((a, b) => new Date(a.data_consulta).getTime() - new Date(b.data_consulta).getTime());
+
+  const renderWeightChart = () => {
+    if (consultasComPeso.length === 0) {
+      return (
+        <div className="h-52 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 flex flex-col items-center justify-center text-center p-6">
+          <TrendingDown className="w-8 h-8 text-slate-300 mb-2" />
+          <p className="text-sm font-medium text-slate-600">Nenhuma consulta registrada ainda</p>
+          <p className="text-xs text-slate-400 mt-1">
+            Registre uma consulta com peso para visualizar a curva de evolução.
+          </p>
+        </div>
+      );
+    }
+
+    const weights = consultasComPeso.map((c) => Number(c.peso));
+    const minW = Math.min(...weights);
+    const maxW = Math.max(...weights);
+    const padding = maxW === minW ? 2 : (maxW - minW) * 0.2;
+    const yMin = Math.max(0, minW - padding);
+    const yMax = maxW + padding;
+
+    const width = 640;
+    const height = 200;
+    const padLeft = 44;
+    const padRight = 24;
+    const padTop = 24;
+    const padBottom = 34;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const points = consultasComPeso.map((c, idx) => {
+      const x =
+        consultasComPeso.length === 1
+          ? padLeft + plotW / 2
+          : padLeft + (idx / (consultasComPeso.length - 1)) * plotW;
+      const y = padTop + plotH - ((Number(c.peso) - yMin) / (yMax - yMin || 1)) * plotH;
+      return { x, y, peso: Number(c.peso), data: c.data_consulta };
+    });
+
+    const polylinePoints = points.map((p) => `${p.x},${p.y}`).join(' ');
+    const areaPoints = `${points[0].x},${padTop + plotH} ${polylinePoints} ${points[points.length - 1].x},${padTop + plotH}`;
+
+    return (
+      <div className="w-full overflow-x-auto">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-52 min-w-[460px]">
+          <defs>
+            <linearGradient id="weightAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          {/* Grid horizontal */}
+          {[0, 0.5, 1].map((t, i) => {
+            const y = padTop + t * plotH;
+            const val = (yMax - t * (yMax - yMin)).toFixed(1);
+            return (
+              <g key={i}>
+                <line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                <text x={padLeft - 8} y={y + 4} textAnchor="end" className="fill-slate-400 text-[10px]">
+                  {val}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Área */}
+          {points.length > 1 && <polygon points={areaPoints} fill="url(#weightAreaGrad)" />}
+
+          {/* Linha */}
+          {points.length > 1 && (
+            <polyline
+              fill="none"
+              stroke="#059669"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={polylinePoints}
+            />
+          )}
+
+          {/* Pontos e rótulos */}
+          {points.map((p, idx) => (
+            <g key={idx}>
+              <circle cx={p.x} cy={p.y} r="4.5" fill="#ffffff" stroke="#059669" strokeWidth="2.5" />
+              <text x={p.x} y={p.y - 10} textAnchor="middle" className="fill-slate-800 text-[11px] font-semibold">
+                {p.peso} kg
+              </text>
+              <text x={p.x} y={height - 10} textAnchor="middle" className="fill-slate-400 text-[10px]">
+                {formatDate(p.data)}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Success banner if redirected from form */}
+      {/* Banner de sucesso vindo do cadastro */}
       {successMessage && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200/90 flex items-center gap-3 text-emerald-900 shadow-xs animate-in slide-in-from-top-2 duration-300">
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200/90 flex items-center gap-3 text-emerald-900 shadow-xs">
           <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
-          <div className="flex-1">
-            <p className="font-bold text-sm">{successMessage}</p>
-            <p className="text-xs text-emerald-700">
-              O prontuário já está ativo no Neon e vinculado à sua conta de nutricionista.
-            </p>
-          </div>
+          <p className="text-sm font-medium">{successMessage}</p>
         </div>
       )}
 
-      {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onBack}
-          className="border-slate-200 text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 self-start"
-        >
-          <ArrowLeft className="w-4 h-4 mr-1.5" />
-          Voltar para lista de pacientes
-        </Button>
+      {/* Cabeçalho do Perfil */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="sm" onClick={onBack} className="border-slate-200 text-slate-700">
+            <ArrowLeft className="w-4 h-4 mr-1.5" />
+            Voltar
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{paciente.nome}</h1>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-0.5">
+              {idade !== null && <span>{idade} anos</span>}
+              {paciente.sexo && <span>• {paciente.sexo}</span>}
+              {pesoMaisRecente && <span>• Peso atual: {pesoMaisRecente} kg</span>}
+              {imcInfo && <span>• IMC: {imcInfo.imc} ({imcInfo.classificacao})</span>}
+            </div>
+          </div>
+        </div>
 
-        <Button
-          size="sm"
-          onClick={() => setIsNewConsultaModalOpen(true)}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs font-semibold self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4 mr-1.5" />
-          Registrar Consulta
-        </Button>
+        <div className="flex items-center gap-2">
+          {whatsappClean && (
+            <a
+              href={`https://wa.me/55${whatsappClean}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              WhatsApp
+            </a>
+          )}
+          <Button
+            onClick={() => setIsNewConsultaModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+          >
+            <Plus className="w-4 h-4 mr-1.5" />
+            Nova Consulta
+          </Button>
+        </div>
       </div>
 
-      {/* Profile Overview Card */}
-      <Card className="border-slate-200/80 shadow-xs bg-white overflow-hidden">
-        <div className="h-2 bg-gradient-to-r from-emerald-600 via-teal-500 to-emerald-400" />
-        <CardContent className="p-6 sm:p-8">
-          <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-            <div className="flex items-start sm:items-center gap-4">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-extrabold text-2xl shadow-lg shadow-emerald-600/25 shrink-0 ring-4 ring-emerald-500/10">
-                {paciente.nome
-                  .split(' ')
-                  .map((n) => n[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()}
-              </div>
+      {/* ============================================================
+          SEÇÃO 1 — DADOS DO PACIENTE (3 ABAS EDITÁVEIS)
+      ============================================================ */}
+      <Card className="border-slate-200/80 shadow-xs bg-white">
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <User className="w-4 h-4 text-emerald-600" />
+              Dados do Paciente
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Edite as informações pessoais, clínicas e de hábitos diretamente abaixo
+            </CardDescription>
+          </div>
 
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                    {paciente.nome}
-                  </h1>
-                  {paciente.sexo && (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                      {paciente.sexo}
-                    </span>
-                  )}
-                  {idade !== null && (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      {idade} anos
-                    </span>
-                  )}
-                </div>
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('pessoal')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                activeTab === 'pessoal'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              Pessoal
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('clinico')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                activeTab === 'clinico'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <HeartPulse className="w-3.5 h-3.5" />
+              Clínico
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('habitos')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                activeTab === 'habitos'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Coffee className="w-3.5 h-3.5" />
+              Hábitos
+            </button>
+          </div>
+        </CardHeader>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 mt-2">
-                  {paciente.email && (
-                    <span className="flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-slate-400" />
-                      {paciente.email}
-                    </span>
-                  )}
-                  {paciente.telefone && (
-                    <span className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-slate-400" />
-                      {paciente.telefone}
-                    </span>
-                  )}
-                  {paciente.whatsapp && (
-                    <a
-                      href={`https://wa.me/55${whatsappClean}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                      {paciente.whatsapp}
-                    </a>
-                  )}
+        <CardContent className="pt-5">
+          <form onSubmit={handleSavePaciente} className="space-y-5">
+            {saveSuccess && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                {saveSuccess}
+              </div>
+            )}
+            {saveError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {saveError}
+              </div>
+            )}
+
+            {activeTab === 'pessoal' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="sm:col-span-2 lg:col-span-1">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Nome completo *</label>
+                  <Input value={nome} onChange={(e) => setNome(e.target.value)} required className="text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Data de Nascimento</label>
+                  <Input
+                    type="date"
+                    value={dataNascimento}
+                    onChange={(e) => setDataNascimento(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Sexo</label>
+                  <select
+                    value={sexo}
+                    onChange={(e) => setSexo(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    <option value="Feminino">Feminino</option>
+                    <option value="Masculino">Masculino</option>
+                    <option value="Outro">Outro</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Telefone</label>
+                  <Input value={telefone} onChange={(e) => setTelefone(e.target.value)} className="text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">WhatsApp</label>
+                  <Input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className="text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">E-mail</label>
+                  <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="text-sm" />
                 </div>
               </div>
+            )}
+
+            {activeTab === 'clinico' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Peso inicial (kg)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={pesoInicial}
+                    onChange={(e) => setPesoInicial(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Altura (cm)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={altura}
+                    onChange={(e) => setAltura(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Nível de atividade</label>
+                  <select
+                    value={nivelAtividade}
+                    onChange={(e) => setNivelAtividade(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    <option value="Sedentário">Sedentário</option>
+                    <option value="Levemente ativo">Levemente ativo</option>
+                    <option value="Moderadamente ativo">Moderadamente ativo</option>
+                    <option value="Muito ativo">Muito ativo</option>
+                    <option value="Extremamente ativo">Extremamente ativo</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Objetivos (separados por vírgula)
+                  </label>
+                  <Input
+                    value={objetivosTexto}
+                    onChange={(e) => setObjetivosTexto(e.target.value)}
+                    placeholder="Ex: Emagrecimento, Hipertrofia"
+                    className="text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Descrição do objetivo</label>
+                  <Input
+                    value={objetivoLivre}
+                    onChange={(e) => setObjetivoLivre(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Patologias (separadas por vírgula)
+                  </label>
+                  <Input
+                    value={patologiasTexto}
+                    onChange={(e) => setPatologiasTexto(e.target.value)}
+                    placeholder="Ex: Diabetes, Hipertensão"
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Restrições alimentares (separadas por vírgula)
+                  </label>
+                  <Input
+                    value={restricoesTexto}
+                    onChange={(e) => setRestricoesTexto(e.target.value)}
+                    placeholder="Ex: Lactose, Glúten"
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Alergias (separadas por vírgula)
+                  </label>
+                  <Input
+                    value={alergiasTexto}
+                    onChange={(e) => setAlergiasTexto(e.target.value)}
+                    placeholder="Ex: Amendoim, Ovo"
+                    className="text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Medicamentos em uso</label>
+                    <Input
+                      value={medicamentos}
+                      onChange={(e) => setMedicamentos(e.target.value)}
+                      className="text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Suplementos</label>
+                    <Input
+                      value={suplementos}
+                      onChange={(e) => setSuplementos(e.target.value)}
+                      className="text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'habitos' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Refeições por dia</label>
+                  <Input
+                    type="number"
+                    value={refeicoesPorDia}
+                    onChange={(e) => setRefeicoesPorDia(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Horário que acorda</label>
+                  <Input
+                    value={horarioAcorda}
+                    onChange={(e) => setHorarioAcorda(e.target.value)}
+                    placeholder="07:00"
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Horário que dorme</label>
+                  <Input
+                    value={horarioDorme}
+                    onChange={(e) => setHorarioDorme(e.target.value)}
+                    placeholder="23:00"
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Água (litros/dia)</label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={litrosAgua}
+                    onChange={(e) => setLitrosAgua(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-4 flex items-center gap-2 pt-1">
+                  <input
+                    id="atividadeFisicaCheck"
+                    type="checkbox"
+                    checked={atividadeFisica}
+                    onChange={(e) => setAtividadeFisica(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <label htmlFor="atividadeFisicaCheck" className="text-xs font-semibold text-slate-700">
+                    Pratica atividade física regularmente
+                  </label>
+                </div>
+                {atividadeFisica && (
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Descrição da atividade física
+                    </label>
+                    <Input
+                      value={atividadeFisicaDescricao}
+                      onChange={(e) => setAtividadeFisicaDescricao(e.target.value)}
+                      placeholder="Ex: Musculação 4x na semana"
+                      className="text-sm"
+                    />
+                  </div>
+                )}
+                <div className="sm:col-span-2 lg:col-span-4">
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Observações gerais</label>
+                  <textarea
+                    rows={3}
+                    value={observacoes}
+                    onChange={(e) => setObservacoes(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <Button
+                type="submit"
+                disabled={savingPaciente}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                <Save className="w-3.5 h-3.5 mr-1.5" />
+                {savingPaciente ? 'Salvando...' : 'Salvar alterações'}
+              </Button>
             </div>
+          </form>
+        </CardContent>
+      </Card>
 
-            {/* Quick Metrics Badges */}
-            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-              <div className="flex-1 sm:flex-initial text-center px-4 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl min-w-[90px]">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
-                  Peso Atual
-                </span>
-                <span className="text-base font-extrabold text-slate-900">
-                  {pesoMaisRecente ? `${pesoMaisRecente} kg` : '-'}
-                </span>
+      {/* ============================================================
+          SEÇÃO 2 — CONSULTAS (GRÁFICO + LISTA + MODAL)
+      ============================================================ */}
+      <Card className="border-slate-200/80 shadow-xs bg-white">
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-emerald-600" />
+              Consultas e Evolução de Peso ({consultas.length})
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Gráfico de evolução de peso e histórico completo de atendimentos
+            </CardDescription>
+          </div>
+
+          <Button
+            size="sm"
+            onClick={() => setIsNewConsultaModalOpen(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5 mr-1" />
+            Nova Consulta
+          </Button>
+        </CardHeader>
+
+        <CardContent className="pt-5 space-y-6">
+          {/* Gráfico de evolução de peso sempre visível */}
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+              Evolução de Peso (kg)
+            </h3>
+            {renderWeightChart()}
+          </div>
+
+          {/* Lista de consultas em ordem cronológica decrescente */}
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+              Histórico de Consultas
+            </h3>
+            {consultas.length === 0 ? (
+              <div className="p-6 rounded-xl border border-slate-200 bg-slate-50/50 text-center text-sm text-slate-500">
+                Nenhuma consulta registrada ainda. Clique em <strong>Nova Consulta</strong> para adicionar.
               </div>
+            ) : (
+              <div className="space-y-3">
+                {consultas.map((c) => (
+                  <div
+                    key={c.id}
+                    className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/40 hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-emerald-600" />
+                        {formatDate(c.data_consulta)}
+                      </span>
+                      {c.proximo_retorno && (
+                        <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                          Próximo retorno: {formatDate(c.proximo_retorno)}
+                        </span>
+                      )}
+                    </div>
 
-              <div className="flex-1 sm:flex-initial text-center px-4 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl min-w-[90px]">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
-                  Altura
-                </span>
-                <span className="text-base font-extrabold text-slate-900">
-                  {paciente.altura
-                    ? `${paciente.altura > 3 ? (paciente.altura / 100).toFixed(2) : paciente.altura} m`
-                    : '-'}
-                </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mt-2">
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                        <span className="text-slate-400 block">Peso</span>
+                        <span className="font-semibold text-slate-800">
+                          {c.peso !== null && c.peso !== undefined ? `${c.peso} kg` : '—'}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                        <span className="text-slate-400 block">Cintura</span>
+                        <span className="font-semibold text-slate-800">
+                          {c.cintura !== null && c.cintura !== undefined ? `${c.cintura} cm` : '—'}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                        <span className="text-slate-400 block">Quadril</span>
+                        <span className="font-semibold text-slate-800">
+                          {c.quadril !== null && c.quadril !== undefined ? `${c.quadril} cm` : '—'}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-100">
+                        <span className="text-slate-400 block">% Gordura</span>
+                        <span className="font-semibold text-slate-800">
+                          {c.percentual_gordura !== null && c.percentual_gordura !== undefined
+                            ? `${c.percentual_gordura}%`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {c.observacoes && (
+                      <p className="text-xs text-slate-600 mt-3 bg-white p-2.5 rounded-lg border border-slate-100">
+                        <strong className="text-slate-700">Observações:</strong> {c.observacoes}
+                      </p>
+                    )}
+                  </div>
+                ))}
               </div>
-
-              {imcInfo && (
-                <div className={`flex-1 sm:flex-initial text-center px-4 py-2.5 border rounded-xl min-w-[120px] ${imcInfo.badgeClass}`}>
-                  <span className="text-[10px] uppercase tracking-wider font-bold block opacity-80">
-                    IMC • {imcInfo.imc}
-                  </span>
-                  <span className="text-xs font-bold block mt-0.5">
-                    {imcInfo.classificacao}
-                  </span>
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </CardContent>
       </Card>
 
-      {/* Grid: Informações Clínicas, Hábitos e Histórico */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Coluna 1: Dados Clínicos e Hábitos */}
-        <div className="space-y-6 lg:col-span-1">
-          {/* Card: Dados Clínicos */}
-          <Card className="border-slate-200/80 shadow-xs bg-white">
-            <CardHeader className="pb-3 border-b border-slate-100">
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <HeartPulse className="w-4 h-4 text-emerald-600" />
-                Avaliação Clínica
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5 space-y-4 text-xs">
-              {/* Objetivos */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Objetivos
-                </span>
-                {paciente.objetivos && paciente.objetivos.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 mb-1">
-                    {paciente.objetivos.map((obj) => (
-                      <span
-                        key={obj}
-                        className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200 text-[11px]"
-                      >
-                        {obj}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {paciente.objetivo_texto && (
-                  <p className="text-slate-700 italic mt-1 font-medium">
-                    "{paciente.objetivo_texto}"
-                  </p>
-                )}
-                {!paciente.objetivos?.length && !paciente.objetivo_texto && (
-                  <span className="text-slate-400">Não informado</span>
-                )}
-              </div>
+      {/* ============================================================
+          SEÇÃO 3 — PLANOS ALIMENTARES
+      ============================================================ */}
+      <PlanosAlimentaresSection
+        paciente={paciente}
+        pesoAtual={pesoMaisRecente}
+        planos={planos}
+        loadingPlanos={loadingPlanos}
+        onPlanoSaved={carregarPlanos}
+      />
 
-              {/* Nível de atividade */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Nível de Atividade Física
-                </span>
-                <span className="font-semibold text-slate-800">
-                  {paciente.nivel_atividade || 'Não informado'}
-                </span>
-              </div>
-
-              {/* Patologias */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Patologias / Condições
-                </span>
-                {paciente.patologias && paciente.patologias.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {paciente.patologias.map((p) => (
-                      <span
-                        key={p}
-                        className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 font-medium border border-rose-200 text-[11px]"
-                      >
-                        {p}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400">Nenhuma patologia registrada</span>
-                )}
-              </div>
-
-              {/* Restrições */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Restrições Alimentares
-                </span>
-                {paciente.restricoes_alimentares && paciente.restricoes_alimentares.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {paciente.restricoes_alimentares.map((r) => (
-                      <span
-                        key={r}
-                        className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-medium border border-amber-200 text-[11px]"
-                      >
-                        {r}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400">Nenhuma restrição registrada</span>
-                )}
-              </div>
-
-              {/* Alergias */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Alergias Alimentares
-                </span>
-                {paciente.alergias && paciente.alergias.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {paciente.alergias.map((a) => (
-                      <span
-                        key={a}
-                        className="px-2 py-0.5 rounded-md bg-red-50 text-red-800 font-medium border border-red-200 text-[11px]"
-                      >
-                        {a}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400">Nenhuma alergia registrada</span>
-                )}
-              </div>
-
-              {/* Medicamentos e Suplementos */}
-              {(paciente.medicamentos || paciente.suplementos) && (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  {paciente.medicamentos && (
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
-                        Medicamentos Contínuos
-                      </span>
-                      <p className="text-slate-700">{paciente.medicamentos}</p>
-                    </div>
-                  )}
-                  {paciente.suplementos && (
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
-                        Suplementos
-                      </span>
-                      <p className="text-slate-700">{paciente.suplementos}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Card: Hábitos e Rotina */}
-          <Card className="border-slate-200/80 shadow-xs bg-white">
-            <CardHeader className="pb-3 border-b border-slate-100">
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Coffee className="w-4 h-4 text-emerald-600" />
-                Hábitos e Rotina Diária
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-5 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                    Refeições/dia
-                  </span>
-                  <span className="text-sm font-extrabold text-slate-800">
-                    {paciente.refeicoes_por_dia ? `${paciente.refeicoes_por_dia}` : '-'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                    Água / dia
-                  </span>
-                  <span className="text-sm font-extrabold text-slate-800">
-                    {paciente.litros_agua ? `${paciente.litros_agua} L` : '-'}
-                  </span>
-                </div>
-              </div>
-
-              {(paciente.horario_acorda || paciente.horario_dorme) && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-2.5 rounded-xl bg-amber-50/50 border border-amber-100/80">
-                    <span className="text-[10px] font-bold text-amber-700 uppercase flex items-center gap-1">
-                      <Sun className="w-3 h-3 text-amber-500" /> Acorda
-                    </span>
-                    <span className="text-sm font-extrabold text-slate-800">
-                      {paciente.horario_acorda || '-'}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-indigo-50/50 border border-indigo-100/80">
-                    <span className="text-[10px] font-bold text-indigo-700 uppercase flex items-center gap-1">
-                      <Moon className="w-3 h-3 text-indigo-500" /> Dorme
-                    </span>
-                    <span className="text-sm font-extrabold text-slate-800">
-                      {paciente.horario_dorme || '-'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Atividade física */}
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                  Atividade Física
-                </span>
-                <span className="font-semibold text-slate-800">
-                  {paciente.atividade_fisica ? 'Sim' : 'Não'}
-                </span>
-                {paciente.atividade_fisica && paciente.atividade_fisica_descricao && (
-                  <p className="text-slate-600 mt-1 italic">
-                    {paciente.atividade_fisica_descricao}
-                  </p>
-                )}
-              </div>
-
-              {/* Observações gerais */}
-              {paciente.observacoes && (
-                <div className="pt-2 border-t border-slate-100">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Observações Gerais
-                  </span>
-                  <p className="text-slate-600 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                    {paciente.observacoes}
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Coluna 2 e 3: Histórico de Consultas */}
-        <div className="lg:col-span-2">
-          <Card className="border-slate-200/80 shadow-xs bg-white">
-            <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
-                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-emerald-600" />
-                  Histórico de Consultas ({consultas.length})
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Acompanhamento de medidas, evoluções e agendamentos de retorno
-                </CardDescription>
-              </div>
-
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsNewConsultaModalOpen(true)}
-                className="text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 self-start sm:self-auto"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1" />
-                Nova Consulta
-              </Button>
-            </CardHeader>
-
-            <CardContent className="p-0">
-              {consultas.length === 0 ? (
-                <div className="p-10 text-center flex flex-col items-center justify-center">
-                  <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
-                    <Clock className="w-6 h-6" />
-                  </div>
-                  <h4 className="text-base font-bold text-slate-800">
-                    Nenhuma consulta registrada ainda
-                  </h4>
-                  <p className="text-xs text-slate-500 max-w-sm mt-1 mb-4 leading-relaxed">
-                    Registre a primeira consulta com as medidas do paciente e data de retorno.
-                  </p>
-                  <Button
-                    size="sm"
-                    onClick={() => setIsNewConsultaModalOpen(true)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Registrar Primeira Consulta
-                  </Button>
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {consultas.map((consulta, index) => (
-                    <div
-                      key={consulta.id}
-                      className="p-5 hover:bg-slate-50/60 transition-colors"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center justify-center">
-                            #{consultas.length - index}
-                          </span>
-                          <span className="font-bold text-slate-900 text-sm">
-                            Consulta em {formatDate(consulta.data_consulta)}
-                          </span>
-                        </div>
-
-                        {consulta.proximo_retorno && (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                            Retorno agendado: {formatDate(consulta.proximo_retorno)}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Medidas da consulta */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3.5 text-xs">
-                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                            Peso
-                          </span>
-                          <span className="font-extrabold text-slate-900 text-sm">
-                            {consulta.peso ? `${consulta.peso} kg` : '-'}
-                          </span>
-                        </div>
-                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                            Cintura
-                          </span>
-                          <span className="font-extrabold text-slate-900 text-sm">
-                            {consulta.cintura ? `${consulta.cintura} cm` : '-'}
-                          </span>
-                        </div>
-                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                            Quadril
-                          </span>
-                          <span className="font-extrabold text-slate-900 text-sm">
-                            {consulta.quadril ? `${consulta.quadril} cm` : '-'}
-                          </span>
-                        </div>
-                        <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                          <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                            % Gordura
-                          </span>
-                          <span className="font-extrabold text-slate-900 text-sm">
-                            {consulta.percentual_gordura
-                              ? `${consulta.percentual_gordura}%`
-                              : '-'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {consulta.observacoes && (
-                        <p className="mt-3 text-xs text-slate-700 bg-slate-50/80 p-3 rounded-xl border border-slate-100 leading-relaxed">
-                          <span className="font-bold text-slate-800 block mb-0.5">
-                            Conduta e Observações:
-                          </span>
-                          {consulta.observacoes}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-
-      {/* Modal: Nova Consulta */}
+      {/* ============================================================
+          MODAL: NOVA CONSULTA
+      ============================================================ */}
       {isNewConsultaModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-lg font-bold text-slate-900 mb-1">
-              Registrar Nova Consulta
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Paciente: <span className="font-bold text-slate-800">{paciente.nome}</span>
-            </p>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">Nova Consulta</h2>
+              <button
+                type="button"
+                onClick={() => setIsNewConsultaModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+              >
+                ✕
+              </button>
+            </div>
 
-            {erroConsulta && (
-              <div className="p-3 mb-4 rounded-lg bg-red-50 text-red-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                {erroConsulta}
-              </div>
-            )}
+            <form onSubmit={handleSalvarConsulta} className="p-6 space-y-4">
+              {erroConsulta && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {erroConsulta}
+                </div>
+              )}
 
-            <form onSubmit={handleSalvarConsulta} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Data da Consulta *
-                  </label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Data da consulta *</label>
                   <Input
                     type="date"
+                    required
                     value={consultaData}
                     onChange={(e) => setConsultaData(e.target.value)}
-                    required
+                    className="text-sm"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Próximo Retorno
-                  </label>
-                  <Input
-                    type="date"
-                    value={consultaRetorno}
-                    onChange={(e) => setConsultaRetorno(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Peso (kg)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Peso atual (kg)</label>
                   <Input
                     type="number"
                     step="0.1"
                     placeholder="Ex: 70.5"
                     value={consultaPeso}
                     onChange={(e) => setConsultaPeso(e.target.value)}
+                    className="text-sm"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Cintura (cm)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Cintura (cm, opcional)</label>
                   <Input
                     type="number"
                     step="0.1"
                     placeholder="Ex: 80"
                     value={consultaCintura}
                     onChange={(e) => setConsultaCintura(e.target.value)}
+                    className="text-sm"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    Quadril (cm)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Quadril (cm, opcional)</label>
                   <Input
                     type="number"
                     step="0.1"
-                    placeholder="Ex: 95"
+                    placeholder="Ex: 98"
                     value={consultaQuadril}
                     onChange={(e) => setConsultaQuadril(e.target.value)}
+                    className="text-sm"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                    % Gordura
-                  </label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">% de gordura (opcional)</label>
                   <Input
                     type="number"
                     step="0.1"
-                    placeholder="Ex: 22.4"
+                    placeholder="Ex: 22.5"
                     value={consultaGordura}
                     onChange={(e) => setConsultaGordura(e.target.value)}
+                    className="text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Próximo retorno</label>
+                  <Input
+                    type="date"
+                    value={consultaRetorno}
+                    onChange={(e) => setConsultaRetorno(e.target.value)}
+                    className="text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Observações e Conduta
-                </label>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Observações</label>
                 <textarea
                   rows={3}
                   value={consultaObs}
                   onChange={(e) => setConsultaObs(e.target.value)}
-                  placeholder="Evolução, ajustes dietéticos, queixas..."
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  placeholder="Anotações sobre a consulta, evolução, queixas..."
+                  className="w-full rounded-lg border border-slate-200 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => setIsNewConsultaModalOpen(false)}
+                  className="text-xs"
                 >
                   Cancelar
                 </Button>
                 <Button
                   type="submit"
-                  size="sm"
                   disabled={salvandoConsulta}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                 >
-                  {salvandoConsulta ? 'Salvando no Neon...' : 'Salvar Consulta'}
+                  {salvandoConsulta ? 'Salvando...' : 'Salvar consulta'}
                 </Button>
               </div>
             </form>

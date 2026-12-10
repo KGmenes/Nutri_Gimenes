@@ -185,3 +185,79 @@ export async function createConsulta(data: {
   return rows[0] as Consulta;
 }
 
+export interface PlanoAlimentar {
+  id: string;
+  paciente_id: string;
+  conteudo: string;
+  created_at: string;
+}
+
+export async function updatePaciente(
+  pacienteId: string,
+  nutricionistaId: string,
+  data: Partial<Paciente>
+): Promise<Paciente> {
+  const rows = await sql`
+    UPDATE public.pacientes
+    SET
+      nome = ${data.nome ?? ''},
+      data_nascimento = ${data.data_nascimento || null},
+      sexo = ${data.sexo || null},
+      telefone = ${data.telefone || null},
+      whatsapp = ${data.whatsapp || null},
+      email = ${data.email || null},
+      peso_inicial = ${data.peso_inicial ?? null},
+      altura = ${data.altura ?? null},
+      objetivos = ${data.objetivos || null},
+      objetivo_texto = ${data.objetivo_texto || null},
+      nivel_atividade = ${data.nivel_atividade || null},
+      patologias = ${data.patologias || null},
+      restricoes_alimentares = ${data.restricoes_alimentares || null},
+      alergias = ${data.alergias || null},
+      medicamentos = ${data.medicamentos || null},
+      suplementos = ${data.suplementos || null},
+      refeicoes_por_dia = ${data.refeicoes_por_dia ?? null},
+      horario_acorda = ${data.horario_acorda || null},
+      horario_dorme = ${data.horario_dorme || null},
+      litros_agua = ${data.litros_agua ?? null},
+      atividade_fisica = ${data.atividade_fisica !== undefined ? data.atividade_fisica : null},
+      atividade_fisica_descricao = ${data.atividade_fisica_descricao || null},
+      observacoes = ${data.observacoes || null}
+    WHERE id = ${pacienteId} AND nutricionista_id = ${nutricionistaId}
+    RETURNING *
+  `;
+
+  return rows[0] as Paciente;
+}
+
+export async function fetchPlanosAlimentares(pacienteId: string): Promise<PlanoAlimentar[]> {
+  try {
+    const rows = await sql`
+      SELECT * FROM public.planos_alimentares
+      WHERE paciente_id = ${pacienteId}
+      ORDER BY created_at DESC
+    `;
+    return (rows || []) as PlanoAlimentar[];
+  } catch (err) {
+    console.warn('Tabela planos_alimentares ainda não disponível ou vazia:', err);
+    return [];
+  }
+}
+
+export async function savePlanoAlimentar(
+  pacienteId: string,
+  conteudo: string
+): Promise<PlanoAlimentar> {
+  const rows = await sql`
+    INSERT INTO public.planos_alimentares (
+      paciente_id,
+      conteudo
+    ) VALUES (
+      ${pacienteId},
+      ${conteudo}
+    )
+    RETURNING *
+  `;
+  return rows[0] as PlanoAlimentar;
+}
+

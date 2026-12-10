@@ -23,7 +23,7 @@ import {
   calculateAge,
   calculateIMC,
 } from '@/lib/formatters';
-import { createPaciente, Paciente } from '@/services/patientsService';
+import { createPaciente, createConsulta, Paciente } from '@/services/patientsService';
 
 interface PatientFormProps {
   onCancel: () => void;
@@ -85,6 +85,7 @@ export const PatientForm: React.FC<PatientFormProps> = ({ onCancel, onSuccess })
   // ABA 1 — PESSOAL
   const [nome, setNome] = useState('');
   const [dataNascimento, setDataNascimento] = useState('');
+  const [dataInicioTratamento, setDataInicioTratamento] = useState(() => new Date().toISOString().split('T')[0]);
   const [sexo, setSexo] = useState<'Feminino' | 'Masculino' | 'Outro'>('Feminino');
   const [telefone, setTelefone] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
@@ -244,6 +245,15 @@ export const PatientForm: React.FC<PatientFormProps> = ({ onCancel, onSuccess })
           : null,
         observacoes: observacoes.trim() || null,
       });
+
+      if (dataInicioTratamento) {
+        await createConsulta({
+          paciente_id: novoPaciente.id,
+          data_consulta: dataInicioTratamento,
+          peso: pesoNum,
+          observacoes: 'Início do tratamento (cadastro inicial)',
+        });
+      }
 
       onSuccess(novoPaciente);
     } catch (err: any) {
@@ -425,6 +435,22 @@ export const PatientForm: React.FC<PatientFormProps> = ({ onCancel, onSuccess })
                       )}
                     </div>
                   </div>
+                </div>
+
+                {/* Data de início do tratamento (1ª consulta) */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-800 block mb-1">
+                    Data de Início do Tratamento (1ª Consulta)
+                  </label>
+                  <Input
+                    type="date"
+                    value={dataInicioTratamento}
+                    onChange={(e) => setDataInicioTratamento(e.target.value)}
+                    className="text-sm max-w-xs"
+                  />
+                  <span className="text-[11px] text-slate-400 mt-1 block">
+                    Esta data será registrada automaticamente como a primeira consulta do paciente.
+                  </span>
                 </div>
 
                 {/* Sexo (seleção única) */}

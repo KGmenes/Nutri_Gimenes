@@ -97,16 +97,21 @@ export function calculateIMC(pesoKg: number | null, alturaCm: number | null): IM
   return { imc, classificacao, badgeClass };
 }
 
-export function formatDate(dateStr?: string | null): string {
+export function formatDate(dateStr?: string | Date | null): string {
   if (!dateStr) return '-';
   try {
-    const parts = dateStr.split('T')[0].split('-');
-    if (parts.length === 3) {
+    if (dateStr instanceof Date) {
+      return isNaN(dateStr.getTime()) ? '-' : dateStr.toLocaleDateString('pt-BR');
+    }
+    const str = String(dateStr);
+    const parts = str.split('T')[0].split('-');
+    if (parts.length === 3 && parts[0].length === 4) {
       return `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
-    return new Date(dateStr).toLocaleDateString('pt-BR');
+    const parsed = new Date(str);
+    return isNaN(parsed.getTime()) ? str : parsed.toLocaleDateString('pt-BR');
   } catch {
-    return dateStr;
+    return String(dateStr);
   }
 }
 
